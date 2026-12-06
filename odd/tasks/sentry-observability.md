@@ -17,8 +17,8 @@ Sentry org: `orangeljp` · Projects: `goatgym-backend` (python-flask), `goatgym-
 
 ## Tasks
 
-- **T1** — Backend: SDK, init temprano, LoggingIntegration(ERROR), helper `capture_error`, tags de auth, guard de tests. Specs: S2, S3, S4. Inline. Done.
-- **T2** — Frontend: `@sentry/react`, instrument.ts, ErrorBoundary, router tracing, captura 5xx en api.ts, setUser. Specs: S5. Inline. Pending.
+- **T1** — Backend: SDK, init temprano, LoggingIntegration(ERROR), helper `capture_error`, tags de auth, guard de tests. Specs: S2, S3, S4. Inline. Done — `187126c`.
+- **T2** — Frontend: `@sentry/react`, instrument.ts, ErrorBoundary, router tracing, captura 5xx en api.ts, setUser. Specs: S5. Inline. Done (build + types verdes).
 - **T3** — Source maps: `@sentry/vite-plugin` + token en Vercel. Specs: S6. Inline. Pending.
 - **T4** — Producción: env vars Render/Vercel, release/environment. Specs: S7. Pending.
 - **T5** — Verificación end-to-end: error real visible en Sentry. Specs: S8. Pending.
@@ -29,4 +29,6 @@ Sentry org: `orangeljp` · Projects: `goatgym-backend` (python-flask), `goatgym-
 - **L2** — "vamos a lo simple con sentry saas vamos paso a paso"
 - **L3** — Handoff oficial de Sentry completado: CLI autenticado, proyectos `goatgym-backend` y `goatgym-frontend` creados en la org `orangeljp`.
 - **Evidencia T1** — `sentry-sdk==3.0.2` instalado en `backend/venv`; `pytest -q` → **601 passed** (598 previos + 3 nuevos). `send_default_pii` e `include_local_variables` no existen en SDK 3.x: la política PII va por `data_collection` + `max_request_body_size="never"`.
+- **Verificación backend (S8)** — `/sentry-debug` en la app Flask real (puerto 5001) → issue `GOATGYM-BACKEND-2` con stack trace `RuntimeError: Sentry test error ...` en `https://orangeljp.sentry.io/issues/7885343858/`. Ruta temporal eliminada.
+- **Frontend** — `npm run check-types` sin errores; `npm run build` OK (1.44 MB, +~190 KB por el SDK). Verificación de un error real pendiente de abrir la app en el navegador.
 - **Decisión** — `LoggingIntegration(event_level=logging.ERROR)` cubre los errores atrapados sin editar 99 bloques; los handlers críticos podrán sumar `capture_error()` con stack trace real en una tarea posterior.

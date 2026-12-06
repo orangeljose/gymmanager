@@ -1,5 +1,6 @@
 import React, { Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import * as Sentry from '@sentry/react';
 import { Toaster } from 'react-hot-toast';
 
 // Components
@@ -49,12 +50,14 @@ const LoadingSpinner = () => (
   </div>
 );
 
+const SentryRoutes = Sentry.wrapReactRouterRouting(Routes);
+
 const App: React.FC = () => {
   return (
     <AuthProvider>
       <Router>
         <div className="App">
-        <Routes>
+        <SentryRoutes>
           {/* Public routes */}
           <Route path="/login" element={<LoginPage />} />
           <Route path="/invite/:token" element={<InvitePage />} />
@@ -295,7 +298,7 @@ const App: React.FC = () => {
               </div>
             } />
           </Route>
-        </Routes>
+        </SentryRoutes>
         
         {/* Global components */}
         <OfflineIndicator />
