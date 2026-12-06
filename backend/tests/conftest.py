@@ -25,6 +25,10 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Los tests nunca deben enviar eventos a Sentry. Se define como cadena vacía
+# porque load_dotenv() no sobrescribe variables que ya existen en el entorno.
+os.environ["SENTRY_DSN"] = ""
+
 import pytest
 from unittest.mock import patch, MagicMock
 

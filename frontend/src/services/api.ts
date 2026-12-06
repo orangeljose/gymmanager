@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/react';
 import { envConfig } from './firebase';
 import type {
   ApiResponse,
@@ -99,7 +100,19 @@ class ApiService {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error?.message || `HTTP error! status: ${response.status}`);
+        const apiError = new Error(
+          data.error?.message || `HTTP error! status: ${response.status}`
+        );
+        // Solo los 5xx son fallas del servidor; 401/404 son parte normal del flujo.
+        if (response.status >= 500) {
+          Sentry.captureException(apiError, {
+            tags: {
+              api_status: response.status,
+              api_endpoint: endpoint.split('?')[0],
+            },
+          });
+        }
+        throw apiError;
       }
 
       return data;

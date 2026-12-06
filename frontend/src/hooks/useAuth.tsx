@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, createContext, useContext } from 'react';
 import { firebaseAuth } from '@/services/firebase';
 import { apiService } from '@/services/api';
+import { syncSentryUser } from '@/utils/sentry';
 import type { AuthState } from '@/types';
 
 interface AuthContextType extends AuthState {
@@ -40,6 +41,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthState(prev => ({ ...prev, selectedBusinessId: saved }));
     }
   }, []);
+
+  // Contexto de Sentry: se sincroniza en login, logout y restauración de sesión.
+  useEffect(() => {
+    syncSentryUser(authState.user);
+  }, [authState.user]);
 
   // Fetch businesses solo para super_admin cuando el usuario cambia
   useEffect(() => {

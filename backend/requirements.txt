@@ -47,6 +47,7 @@ pyparsing==3.3.2
 python-dotenv==1.0.0
 requests==2.33.1
 rich==13.9.4
+sentry-sdk==3.0.2
 tzdata==2026.5
 typing_extensions==4.15.0
 uritemplate==4.2.0
