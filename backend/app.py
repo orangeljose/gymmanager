@@ -13,6 +13,12 @@ from dotenv import load_dotenv
 # Cargar configuración
 load_dotenv()
 
+# Inicializar observabilidad antes de importar los blueprints: la integración
+# de Flask se engancha a las señales de la app al inicializar el SDK.
+from utils.observability import init_observability, capture_error
+
+init_observability()
+
 # Importar blueprints
 from routes import auth_bp, clients_bp, payments_bp, reports_bp, branches_bp, plans_bp, payment_accounts_bp, users_bp, invitations_bp, businesses_bp, attendance_bp, machines_bp, expenses_bp, products_bp, sales_bp, uploads_bp
 from config import get_config, Config
@@ -117,6 +123,10 @@ def create_app():
     
     @app.errorhandler(500)
     def internal_error(error):
+        capture_error(
+            getattr(error, "original_exception", error),
+            endpoint="internal_error",
+        )
         logger.error(f"Error interno: {str(error)}")
         return jsonify({
             'success': False,

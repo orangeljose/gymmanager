@@ -3,6 +3,7 @@ Middleware de autenticación y autorización para GymManager
 """
 import logging
 import functools
+import sentry_sdk
 from flask import request, jsonify, g
 from services.firebase_service import FirebaseService
 from models.user import UserModel
@@ -88,6 +89,14 @@ def require_auth(f):
                 'permissions': user_data.get('permissions', [])
             }
             
+            # Contexto de Sentry: solo el id, nunca email ni nombre.
+            sentry_sdk.set_user({"id": uid})
+            sentry_sdk.set_tag("role", user_data.get('role'))
+            if user_data.get('businessId'):
+                sentry_sdk.set_tag("business_id", user_data.get('businessId'))
+            if user_data.get('branchId'):
+                sentry_sdk.set_tag("branch_id", user_data.get('branchId'))
+
             logger.info(f"Usuario autenticado: {uid} ({user_data.get('role')})")
             return f(*args, **kwargs)
             
