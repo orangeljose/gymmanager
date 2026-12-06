@@ -65,7 +65,7 @@ def create_app():
     CORS(app,
          origins=cors_origins,
          supports_credentials=True,
-         allow_headers=['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'Cache-Control', 'Pragma'],
+         allow_headers=['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'Cache-Control', 'Pragma', 'sentry-trace', 'baggage', 'traceparent', 'tracestate'],
          methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
          expose_headers=['Content-Type'],
          max_age=600)
