@@ -4,6 +4,10 @@
   "outputDirectory": "dist",
   "routes": [
     {
+      "src": "/sentry-tunnel",
+      "dest": "https://o4512554928701440.ingest.us.sentry.io/api/4512554958520320/envelope/"
+    },
+    {
       "src": "/assets/(.*)",
       "headers": { "Cache-Control": "public, max-age=31536000, immutable" },
       "dest": "/assets/$1"

@@ -14,6 +14,9 @@ const apiOrigin = apiUrl ? apiUrl.replace(/\/api\/?$/, '') : undefined;
 if (dsn) {
   Sentry.init({
     dsn,
+    // Envía los eventos por nuestro propio dominio para que los ad-blockers
+    // no bloqueen sentry.io (Vercel lo reenvía; Vite lo proxya en dev).
+    tunnel: '/sentry-tunnel',
     environment: (import.meta.env.VITE_ENVIRONMENT as string) || 'development',
     release: import.meta.env.VITE_SENTRY_RELEASE as string | undefined,
     integrations: [

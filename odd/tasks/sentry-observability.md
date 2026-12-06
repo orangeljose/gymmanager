@@ -33,4 +33,6 @@ Sentry org: `orangeljp` · Projects: `goatgym-backend` (python-flask), `goatgym-
 - **Frontend** — `npm run check-types` sin errores; `npm run build` OK (1.44 MB, +~190 KB por el SDK). Verificación de un error real pendiente de abrir la app en el navegador.
 - **L4** — `sentry token create` falló: "Not allowed to manage org auth tokens ... Re-authorization needs an interactive terminal". El usuario debe crear el org token (`org:ci`) desde la UI o re-autorizando el CLI en una terminal interactiva.
 - **Config source maps** — `vite.config.ts` usa `loadEnv` (sin prefijo VITE_) y `disable: !SENTRY_AUTH_TOKEN`; `build.sourcemap='hidden'` + `filesToDeleteAfterUpload`. Sin token el build sigue funcionando y no sube nada.
+- **Fix CORS** — `ef4f5ab`: el tracing del frontend agrega `sentry-trace` y `baggage`; hubo que permitirlos en `allow_headers` de Flask-CORS (junto a `traceparent`/`tracestate`).
+- **Túnel** — `tunnel: '/sentry-tunnel'` en `instrument.ts`; `vercel.json` reenvía `/sentry-tunnel` al envelope de Sentry y `vite.config.ts` lo proxya en dev. Evita que los ad-blockers descarten eventos. Requiere reiniciar el dev server para tomar el proxy.
 - **Decisión** — `LoggingIntegration(event_level=logging.ERROR)` cubre los errores atrapados sin editar 99 bloques; los handlers críticos podrán sumar `capture_error()` con stack trace real en una tarea posterior.

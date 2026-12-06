@@ -9,6 +9,10 @@ export default defineConfig(({ mode }) => {
   // desde .env.local. Nunca se exponen al bundle del navegador.
   const env = loadEnv(mode, process.cwd(), '')
 
+  // En desarrollo el túnel de Sentry también se proxya, para probar sin
+  // ad-blockers. En producción lo resuelve el route de vercel.json.
+  const sentryDsn = env.VITE_SENTRY_DSN?.match(/^https:\/\/[^@]+@([^/]+)\/(\d+)$/)
+
   return {
     build: {
       // Sentry sube los source maps y los elimina de dist: no quedan públicos.
@@ -124,7 +128,17 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: 'http://localhost:5000',
           changeOrigin: true
-        }
+        },
+        ...(sentryDsn
+          ? {
+              '/sentry-tunnel': {
+                target: `https://${sentryDsn[1]}`,
+                changeOrigin: true,
+                rewrite: (path: string) =>
+                  path.replace('/sentry-tunnel', `/api/${sentryDsn[2]}/envelope/`),
+              },
+            }
+          : {}),
       }
     }
   }
