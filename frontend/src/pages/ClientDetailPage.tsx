@@ -189,10 +189,10 @@ export const ClientDetailPage: React.FC = () => {
               <img
                 src={imageUrl(client.photoUrl, 'avatarLg')}
                 alt={client.name}
-                className="h-32 w-32 shrink-0 rounded-3xl object-cover ring-4 ring-white shadow-md sm:h-40 sm:w-40 lg:h-48 lg:w-48"
+                className="h-40 w-40 shrink-0 rounded-3xl object-cover ring-4 ring-white shadow-md sm:h-48 sm:w-48 lg:h-56 lg:w-56"
               />
             ) : (
-              <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-3xl bg-primary-100 text-4xl font-semibold text-primary-700 ring-4 ring-white shadow-sm sm:h-40 sm:w-40 sm:text-5xl lg:h-48 lg:w-48 lg:text-6xl">
+              <div className="flex h-40 w-40 shrink-0 items-center justify-center rounded-3xl bg-primary-100 text-4xl font-semibold text-primary-700 ring-4 ring-white shadow-sm sm:h-48 sm:w-48 sm:text-5xl lg:h-56 lg:w-56 lg:text-6xl">
                 {initials(client.name)}
               </div>
             )}
