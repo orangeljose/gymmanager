@@ -26,3 +26,6 @@ Thumbs.db
 
 #Promts
 backend_promt.md
+# Local secrets (Sentry auth token, etc.)
+.env.local
+.env.sentry-build-plugin
