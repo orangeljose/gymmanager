@@ -5,11 +5,13 @@
  * Cloudinary cachea cada transformación: la genera una vez y la reutiliza.
  */
 
-export type ImageVariant = 'avatar' | 'thumb' | 'tile' | 'card' | 'banner' | 'logo';
+export type ImageVariant = 'avatar' | 'avatarLg' | 'thumb' | 'tile' | 'card' | 'banner' | 'logo';
 
 const TRANSFORMS: Record<ImageVariant, string> = {
   // Clientes: recorte centrado en el rostro.
   avatar: 'w_240,h_240,c_fill,g_face,q_auto,f_auto',
+  // Avatar grande para el detalle del cliente (nítido en pantallas 2x).
+  avatarLg: 'w_360,h_360,c_fill,g_face,q_auto,f_auto',
   // Listados compactos.
   thumb: 'w_160,h_160,c_pad,b_white,q_auto,f_auto',
   // Tarjetas 4:3 (equipamiento).

@@ -183,21 +183,21 @@ export const ClientDetailPage: React.FC = () => {
         <Link to="/clients" className="btn btn-ghost btn-sm mb-4">
           <ArrowLeft className="h-4 w-4 mr-1" /> Volver a clientes
         </Link>
-        <div className="flex justify-between items-start gap-4">
-          <div className="flex items-start gap-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-4 sm:gap-5">
             {client.photoUrl ? (
               <img
-                src={imageUrl(client.photoUrl, 'avatar')}
+                src={imageUrl(client.photoUrl, 'avatarLg')}
                 alt={client.name}
-                className="h-28 w-28 shrink-0 rounded-3xl object-cover ring-4 ring-white shadow-md sm:h-32 sm:w-32 lg:h-40 lg:w-40"
+                className="h-32 w-32 shrink-0 rounded-3xl object-cover ring-4 ring-white shadow-md sm:h-40 sm:w-40 lg:h-48 lg:w-48"
               />
             ) : (
-              <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-3xl bg-primary-100 text-3xl font-semibold text-primary-700 ring-4 ring-white shadow-sm sm:h-32 sm:w-32 sm:text-4xl lg:h-40 lg:w-40 lg:text-5xl">
+              <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-3xl bg-primary-100 text-4xl font-semibold text-primary-700 ring-4 ring-white shadow-sm sm:h-40 sm:w-40 sm:text-5xl lg:h-48 lg:w-48 lg:text-6xl">
                 {initials(client.name)}
               </div>
             )}
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">{client.name}</h1>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold text-gray-900 break-words">{client.name}</h1>
             <div className="flex items-center gap-3 mt-2 flex-wrap">
               <span className={`px-3 py-1 rounded-full text-sm font-medium ${
                 client.status === 'active' ? 'bg-green-100 text-green-800' :
@@ -220,18 +220,27 @@ export const ClientDetailPage: React.FC = () => {
             </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {(user?.role === 'super_admin' || user?.role === 'admin') && (
-              <Link to={`/clients/${client.id}/edit`} className="btn btn-outline">
-                <Edit2 className="h-4 w-4 mr-2" /> Editar
+              <Link
+                to={`/clients/${client.id}/edit`}
+                className="btn btn-outline"
+                aria-label="Editar cliente"
+                title="Editar cliente"
+              >
+                <Edit2 className="h-4 w-4 sm:mr-2" />
+                <span className="hidden sm:inline">Editar</span>
               </Link>
             )}
             {canDeleteClient && (
               <button
                 onClick={() => setShowDeleteClientModal(true)}
                 className="btn btn-outline text-red-600 hover:text-red-800"
+                aria-label="Eliminar cliente"
+                title="Eliminar cliente"
               >
-                <Trash2 className="h-4 w-4 mr-2" /> Eliminar
+                <Trash2 className="h-4 w-4 sm:mr-2" />
+                <span className="hidden sm:inline">Eliminar</span>
               </button>
             )}
           </div>
