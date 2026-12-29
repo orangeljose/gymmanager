@@ -59,12 +59,17 @@ export const useClients = (businessId: string) => {
   }, [businessId, pagination.page, pagination.limit]);
 
   // Search clients
-  const searchClients = useCallback(async (searchTerm: string) => {
+  const searchClients = useCallback(async (searchTerm: string, filters: ClientFilters = {}) => {
     setLoading(true);
     setError(null);
 
     try {
-      const params: any = { search: searchTerm, limit: 50 };
+      const params: any = {
+        ...filters,
+        search: searchTerm,
+        page: filters.page || 1,
+        limit: filters.limit || pagination.limit,
+      };
       if (businessId) params.businessId = businessId;
 
       // First try offline search for instant results
@@ -76,6 +81,14 @@ export const useClients = (businessId: string) => {
 
       if (response.success && response.data) {
         setClients(response.data);
+        if (response.meta) {
+          setPagination({
+            page: response.meta.page || 1,
+            limit: response.meta.limit || pagination.limit,
+            total: response.meta.total || 0,
+            pages: response.meta.pages || 0
+          });
+        }
         
         // Update offline cache with new results
         for (const client of response.data) {
@@ -88,7 +101,7 @@ export const useClients = (businessId: string) => {
     } finally {
       setLoading(false);
     }
-  }, [businessId]);
+  }, [businessId, pagination.limit]);
 
   // Get single client
   const getClient = useCallback(async (clientId: string) => {

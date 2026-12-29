@@ -57,7 +57,7 @@ export const ClientsPage: React.FC = () => {
     }
     const delayDebounce = setTimeout(() => {
       if (searchTerm.trim()) {
-        searchClients(searchTerm);
+        searchClients(searchTerm.trim(), buildClientFilters(1));
       } else {
         fetchClients(buildClientFilters(1));
       }
@@ -79,7 +79,11 @@ export const ClientsPage: React.FC = () => {
   });
 
   const handlePageChange = (newPage: number) => {
-    fetchClients(buildClientFilters(newPage));
+    if (searchTerm.trim()) {
+      searchClients(searchTerm.trim(), buildClientFilters(newPage));
+    } else {
+      fetchClients(buildClientFilters(newPage));
+    }
   };
 
   const getStatusBadge = (status: string) => {
