@@ -155,7 +155,7 @@ export const ClientsPage: React.FC = () => {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar por nombre, email o teléfono..."
+              placeholder="Buscar por nombre, cédula, email o teléfono..."
               className="input pl-10 w-full"
             />
             {searchTerm && (

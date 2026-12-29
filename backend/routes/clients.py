@@ -59,7 +59,7 @@ def get_clients():
         status: string (optional) - active, expired
         expiringSoon: boolean (optional) - true para clientes con membresía
             venciendo en los próximos 7 días (tiene precedencia sobre status)
-        search: string (optional) - Buscar por nombre o email
+        search: string (optional) - Buscar por nombre, cédula, email o teléfono
         page: integer (optional) - Número de página (default: 1)
         limit: integer (optional) - Items por página (default: 20, max: 100)
     
@@ -157,7 +157,7 @@ def get_clients():
             filters.append({'field': 'membershipEnd', 'operator': '>=', 'value': now})
             filters.append({'field': 'membershipEnd', 'operator': '<=', 'value': now + timedelta(days=7)})
         
-        # Búsqueda por nombre, email o teléfono
+        # Búsqueda por nombre, cédula, email o teléfono
         if search:
             # Se hace en Python después de obtener los clientes base
             pass
@@ -199,12 +199,13 @@ def get_clients():
         if expiring_soon is not True and status:
             all_clients = [c for c in all_clients if c['status'] == status]
         
-        # Filtrar por búsqueda en Python (nombre, email o teléfono)
+        # Filtrar por búsqueda en Python (nombre, cédula, email o teléfono)
         if search:
             search_lower = search.lower()
             all_clients = [
                 c for c in all_clients
                 if search_lower in (c.get('name') or '').lower()
+                or search_lower in (c.get('documentId') or '').lower()
                 or search_lower in (c.get('email') or '').lower()
                 or search_lower in (c.get('phone') or '').lower()
             ]
