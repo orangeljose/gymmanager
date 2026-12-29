@@ -497,7 +497,7 @@ export const ClientDetailPage: React.FC = () => {
                 ¿Estás seguro de eliminar al cliente <strong>{client.name}</strong>?
               </p>
               <p className="text-sm text-gray-500 mb-4">
-                Los pagos del cliente se conservarán para los reportes de ingresos.
+                Los pagos del cliente se conservarán y seguirán contando en los reportes de ingresos.
               </p>
               <div className="flex justify-end gap-2">
                 <button

@@ -545,9 +545,9 @@ class TestDeletedClientExclusion:
         data = json.loads(response.data)
         assert data['data']['activeClients'] == 1
 
-    def test_deleted_clients_payments_excluded_from_top_paying_and_income(self):
-        """Los pagos de un cliente eliminado se EXCLUYEN de topPayingClients y todayIncome
-        (Opción B: cliente borrado desaparece de todos los reportes)"""
+    def test_deleted_clients_payments_included_in_top_paying_and_income(self):
+        """Los pagos de un cliente eliminado SIGUEN contando en topPayingClients y todayIncome
+        (el estado del cliente no altera la contabilidad; solo se excluyen pagos anulados)"""
         # createdAt en UTC para que todayIncome (que compara contra utcnow)
         # sea determinista en cualquier zona horaria (gotcha del baseline).
         utc_now = datetime.utcnow()
@@ -571,14 +571,15 @@ class TestDeletedClientExclusion:
         assert response.status_code == 200
         data = json.loads(response.data)
 
-        # Métricas de clientes: excluido
+        # Métricas de clientes: el eliminado no cuenta
         assert data['data']['activeClients'] == 1
 
-        # Métricas de pagos: el cliente eliminado NO aparece; el activo sí
+        # Métricas de pagos: el cliente eliminado SÍ cuenta
         assert data['data']['topPayingClients'] == [
-            {'clientId': 'c2', 'clientName': 'Activo', 'paymentCount': 1}
+            {'clientId': 'c1', 'clientName': 'Eliminado', 'paymentCount': 5},
+            {'clientId': 'c2', 'clientName': 'Activo', 'paymentCount': 1},
         ]
-        assert data['data']['todayIncome'] == 500
+        assert data['data']['todayIncome'] == 5500
 
 
 class TestRecentClients:

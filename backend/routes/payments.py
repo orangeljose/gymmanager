@@ -390,17 +390,6 @@ def get_receipts():
             offset=offset
         )
         
-        # Excluir pagos de clientes borrados (soft delete) de los recibos
-        deleted_client_ids = set()
-        if user_business_id:
-            deleted_client_ids = {
-                c['id'] for c in firebase_service.query_firestore(
-                    'clients',
-                    filters=[{'field': 'businessId', 'operator': '==', 'value': user_business_id}]
-                )
-                if c.get('isDeleted', False)
-            }
-
         # Obtener total (sin limit/offset para saber si hay más)
         total_filters = filters.copy()  # Sin offset/limit
         total_filters.append({'field': 'isDeleted', 'operator': '==', 'value': False})
@@ -412,7 +401,7 @@ def get_receipts():
         except Exception as e:
             # Fallback defensivo: count() puede fallar o llegar al techo de
             # seguridad (>= 1000). Volver a enumerar + len() para no romper el
-            # endpoint. Conserva la exclusión de clientes borrados.
+            # endpoint. Solo se excluyen pagos anulados.
             logger.warning(f"count_firestore falló en get_receipts, usando fallback len(): {e}")
             all_for_count = firebase_service.query_firestore(
                 'payments',
@@ -423,15 +412,13 @@ def get_receipts():
             )
             total = len([
                 p for p in all_for_count
-                if not p.get('isDeleted', False) and p.get('clientId') not in deleted_client_ids
+                if not p.get('isDeleted', False)
             ])
 
         # Transformar al formato de tabla
         receipts = []
         for payment in all_receipts:
             if payment.get('isDeleted', False):
-                continue
-            if payment.get('clientId') in deleted_client_ids:
                 continue
             receipts.append({
                 'id': payment.get('id'),

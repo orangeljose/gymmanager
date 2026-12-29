@@ -4,7 +4,7 @@ Tests para reportes de ingresos con filtros empujados a Firestore.
 Cubre:
 - Filtros del query: businessId ==, branchId == (si aplica), createdAt >= / <=
 - super_admin: businessId desde el query param
-- Exclusión Python de pagos isDeleted y de clientes soft-deleted
+- Exclusión Python de pagos isDeleted (el estado del cliente no excluye su pago)
 - by-method: sin fechas no agrega ventana createdAt
 """
 import json
@@ -139,23 +139,19 @@ class TestDailyIncomeQuery:
 
 
 class TestDailyIncomePythonExclusions:
-    """isDeleted + deleted-client exclusion se mantienen en Python"""
+    """isDeleted se excluye en Python; el cliente eliminado no excluye su pago"""
 
-    def test_excludes_deleted_payments_and_deleted_clients(self):
-        """Pago isDeleted y pago de cliente soft-deleted se excluyen del total"""
+    def test_excludes_deleted_payments_and_keeps_deleted_client_payments(self):
+        """Pago isDeleted se excluye; pago de cliente soft-deleted SIGUE contando"""
         created = datetime(2026, 4, 15, 10, 0, 0, tzinfo=timezone.utc)
         payments = [
             make_payment('p1', 'c1', 1000, created),                                  # válido
-            make_payment('p2', 'c2', 2000, created, is_deleted=True),                 # soft-deleted
+            make_payment('p2', 'c2', 2000, created, is_deleted=True),                 # pago anulado
             make_payment('p3', 'c3', 3000, created),                                  # cliente borrado
-        ]
-        clients = [
-            {'id': 'c3', 'businessId': 'biz-1', 'isDeleted': True},
-            {'id': 'c1', 'businessId': 'biz-1'},
         ]
 
         mock = create_mock_service(role='admin', business_id='biz-1')
-        mock.query_firestore.side_effect = [payments, clients]
+        mock.query_firestore.side_effect = [payments]
 
         response = _income_with(
             mock,
@@ -164,8 +160,8 @@ class TestDailyIncomePythonExclusions:
 
         assert response.status_code == 200
         data = json.loads(response.data)['data']
-        assert data['totalPeriod'] == 1000
-        assert data['daily'] == [{'date': '2026-04-15', 'amount': 1000, 'paymentsCount': 1}]
+        assert data['totalPeriod'] == 4000
+        assert data['daily'] == [{'date': '2026-04-15', 'amount': 4000, 'paymentsCount': 2}]
 
     def test_legacy_payment_without_is_deleted_counts(self):
         """Pago legacy sin campo isDeleted se trata como no eliminado"""
@@ -174,7 +170,7 @@ class TestDailyIncomePythonExclusions:
             make_payment('p1', 'c1', 5000, created),  # sin isDeleted
         ]
         mock = create_mock_service(role='admin', business_id='biz-1')
-        mock.query_firestore.side_effect = [payments, []]
+        mock.query_firestore.side_effect = [payments]
 
         response = _income_with(
             mock,
@@ -221,21 +217,17 @@ class TestByMethodQuery:
         assert all(f['field'] != 'createdAt' for f in filters)
         assert {'field': 'businessId', 'operator': '==', 'value': 'biz-9'} in filters
 
-    def test_excludes_deleted_payments_and_deleted_clients(self):
-        """Exclusión Python: isDeleted + cliente soft-deleted fuera del resultado"""
+    def test_excludes_deleted_payments_and_keeps_deleted_client_payments(self):
+        """Exclusión Python: isDeleted fuera del resultado; cliente borrado sigue contando"""
         created = datetime(2026, 4, 15, 10, 0, 0, tzinfo=timezone.utc)
         payments = [
             make_payment('p1', 'c1', 1000, created, method='cash'),                   # válido
-            make_payment('p2', 'c2', 2000, created, method='card', is_deleted=True),  # soft-deleted
+            make_payment('p2', 'c2', 2000, created, method='card', is_deleted=True),  # pago anulado
             make_payment('p3', 'c3', 3000, created, method='transfer'),               # cliente borrado
-        ]
-        clients = [
-            {'id': 'c3', 'businessId': 'biz-1', 'isDeleted': True},
-            {'id': 'c1', 'businessId': 'biz-1'},
         ]
 
         mock = create_mock_service(role='admin', business_id='biz-1')
-        mock.query_firestore.side_effect = [payments, clients]
+        mock.query_firestore.side_effect = [payments]
 
         response = _income_with(
             mock,
@@ -245,5 +237,6 @@ class TestByMethodQuery:
         assert response.status_code == 200
         result = json.loads(response.data)['data']
         assert result == {
-            'cash': {'amount': 1000, 'percentage': 100.0, 'count': 1, 'accounts': {}}
+            'cash': {'amount': 1000, 'percentage': 25.0, 'count': 1, 'accounts': {}},
+            'transfer': {'amount': 3000, 'percentage': 75.0, 'count': 1, 'accounts': {}},
         }
