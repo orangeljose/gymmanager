@@ -94,13 +94,14 @@ def app():
     return _app_with()
 
 
-def _delete(app, mock, client_id, headers=None):
+def _delete(app, mock, client_id, headers=None, query=''):
     """Ejecuta la request DELETE con los patches de call-site activos."""
     client = app.test_client()
+    suffix = f'?{query}' if query else ''
     with patch('services.firebase_service.FirebaseService', return_value=mock), \
          patch('middleware.auth_middleware.FirebaseService', return_value=mock), \
          patch('routes.clients.FirebaseService', return_value=mock):
-        return client.delete(f'/api/clients/{client_id}', headers=headers or {})
+        return client.delete(f'/api/clients/{client_id}{suffix}', headers=headers or {})
 
 
 class TestDeleteClientSuccess:
@@ -200,6 +201,103 @@ class TestDeleteClientForbidden:
         assert response.status_code == 403
         assert json.loads(response.data)['success'] is False
         # No debe haberse intentado modificar el cliente
+        mock.update_document.assert_not_called()
+
+
+class TestDeleteClientSinglePaymentCascade:
+    def _mock_with_payments(self, payments, role='super_admin'):
+        mock = create_mock_service(role=role)
+        mock.get_document.return_value = dict(CLIENT_DATA)
+        mock.query_firestore.return_value = payments
+        mock.update_document.return_value = True
+        mock.batch_update.return_value = True
+        return mock
+
+    def test_single_payment_with_flag_deletes_both_in_batch(self, app, auth_header):
+        mock = self._mock_with_payments([
+            {'id': 'pay-1', 'clientId': 'client-001', 'isDeleted': False},
+        ])
+
+        response = _delete(app, mock, 'client-001', auth_header, query='deletePayments=true')
+
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['data']['deletedPayments'] == 1
+        mock.update_document.assert_not_called()
+        mock.batch_update.assert_called_once()
+        updates = mock.batch_update.call_args[0][0]
+        by_collection = {coll: (doc_id, payload) for coll, doc_id, payload in updates}
+        assert set(by_collection) == {'clients', 'payments'}
+        client_doc_id, client_payload = by_collection['clients']
+        assert client_doc_id == 'client-001'
+        assert client_payload['isDeleted'] is True
+        assert client_payload['deletedBy'] == 'admin-123'
+        assert client_payload['deletedAt']
+        payment_doc_id, payment_payload = by_collection['payments']
+        assert payment_doc_id == 'pay-1'
+        assert payment_payload['isDeleted'] is True
+        assert payment_payload['deletedBy'] == 'admin-123'
+        assert payment_payload['deletedReason'] == 'client_deleted_single_payment'
+        assert payment_payload['deletedAt']
+
+    def test_two_active_payments_with_flag_returns_400_and_no_writes(self, app, auth_header):
+        mock = self._mock_with_payments([
+            {'id': 'pay-1', 'clientId': 'client-001', 'isDeleted': False},
+            {'id': 'pay-2', 'clientId': 'client-001', 'isDeleted': False},
+        ])
+
+        response = _delete(app, mock, 'client-001', auth_header, query='deletePayments=true')
+
+        assert response.status_code == 400
+        assert json.loads(response.data)['success'] is False
+        mock.update_document.assert_not_called()
+        mock.batch_update.assert_not_called()
+
+    def test_already_deleted_payments_do_not_count_as_active(self, app, auth_header):
+        mock = self._mock_with_payments([
+            {'id': 'pay-1', 'clientId': 'client-001', 'isDeleted': False},
+            {'id': 'pay-2', 'clientId': 'client-001', 'isDeleted': True},
+        ])
+
+        response = _delete(app, mock, 'client-001', auth_header, query='deletePayments=true')
+
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['data']['deletedPayments'] == 1
+        updates = mock.batch_update.call_args[0][0]
+        payment_doc_id = next(doc for coll, doc, _ in updates if coll == 'payments')
+        assert payment_doc_id == 'pay-1'
+
+    def test_flag_false_keeps_payment(self, app, auth_header):
+        mock = self._mock_with_payments([
+            {'id': 'pay-1', 'clientId': 'client-001', 'isDeleted': False},
+        ])
+
+        response = _delete(app, mock, 'client-001', auth_header, query='deletePayments=false')
+
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['data']['deletedPayments'] == 0
+        mock.batch_update.assert_not_called()
+        mock.update_document.assert_called_once()
+
+    def test_no_payments_with_flag_just_deletes_client(self, app, auth_header):
+        mock = self._mock_with_payments([])
+
+        response = _delete(app, mock, 'client-001', auth_header, query='deletePayments=true')
+
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['data']['deletedPayments'] == 0
+        mock.batch_update.assert_not_called()
+        mock.update_document.assert_called_once()
+
+    def test_invalid_flag_returns_400(self, app, auth_header):
+        mock = self._mock_with_payments([])
+
+        response = _delete(app, mock, 'client-001', auth_header, query='deletePayments=maybe')
+
+        assert response.status_code == 400
         mock.update_document.assert_not_called()
 
 

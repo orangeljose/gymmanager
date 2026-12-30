@@ -5,11 +5,12 @@ import toast from 'react-hot-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { useClients } from '@/hooks/useClients';
 import { usePlans } from '@/hooks/usePlans';
-import type { Client, ClientFilters, ClientStatus, Branch } from '@/types';
+import type { Client, ClientFilters, ClientStatus, Branch, Payment } from '@/types';
 import { apiService } from '@/services/api';
 import { invalidateDashboardCache } from '@/utils/dashboardCache';
 import { toLocalMidnight, formatDate as formatDateUtil } from '@/utils/dates';
 import { imageUrl, initials } from '@/utils/images';
+import { isRecentClient } from '@/utils/clients';
 
 export const ClientsPage: React.FC = () => {
   const { user, selectedBusinessId } = useAuth();
@@ -21,6 +22,9 @@ export const ClientsPage: React.FC = () => {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchFilter, setBranchFilter] = useState<string>('');
   const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
+  const [deleteClientPayments, setDeleteClientPayments] = useState<Payment[] | null>(null);
+  const [loadingDeletePayments, setLoadingDeletePayments] = useState(false);
+  const [alsoDeletePayment, setAlsoDeletePayment] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const canDeleteClient = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'branch_admin';
@@ -109,6 +113,41 @@ export const ClientsPage: React.FC = () => {
     return formatDateUtil(dateString);
   };
 
+  const formatCurrency = (cents: number) =>
+    new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+
+  // Al abrir la modal de eliminar, consultar los pagos vigentes del cliente:
+  // solo se ofrece eliminarlos cuando tiene exactamente uno y es un cliente reciente.
+  useEffect(() => {
+    if (!deleteTarget) {
+      setDeleteClientPayments(null);
+      setLoadingDeletePayments(false);
+      setAlsoDeletePayment(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingDeletePayments(true);
+    apiService.getClientPayments(deleteTarget.id)
+      .then((res) => {
+        if (cancelled) return;
+        const active = res.success && res.data ? res.data.filter((p) => !p.isDeleted) : [];
+        setDeleteClientPayments(active);
+        setAlsoDeletePayment(active.length === 1 && isRecentClient(deleteTarget.createdAt));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDeleteClientPayments(null);
+          setAlsoDeletePayment(false);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDeletePayments(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deleteTarget]);
+
   const getDaysRemaining = (membershipEnd: string) => {
     if (!membershipEnd) return null;
     const today = toLocalMidnight(new Date());
@@ -118,12 +157,13 @@ export const ClientsPage: React.FC = () => {
 
   const handleDeleteClient = async () => {
     if (!deleteTarget) return;
+    const deletePayment = alsoDeletePayment && deleteClientPayments?.length === 1;
     try {
       setDeleting(true);
-      const response = await apiService.deleteClient(deleteTarget.id);
+      const response = await apiService.deleteClient(deleteTarget.id, deletePayment);
       if (response.success) {
         invalidateDashboardCache();
-        toast.success('Cliente eliminado correctamente');
+        toast.success(deletePayment ? 'Cliente y pago eliminados correctamente' : 'Cliente eliminado correctamente');
         setDeleteTarget(null);
         fetchClients(buildClientFilters());
       } else {
@@ -383,9 +423,39 @@ export const ClientsPage: React.FC = () => {
               <p className="text-sm text-gray-700 mb-2">
                 ¿Estás seguro de eliminar al cliente <strong>{deleteTarget.name}</strong>?
               </p>
-              <p className="text-sm text-gray-500 mb-4">
-                Los pagos del cliente se conservarán y seguirán contando en los reportes de ingresos.
-              </p>
+              {loadingDeletePayments ? (
+                <p className="text-sm text-gray-500 mb-4">Revisando pagos del cliente...</p>
+              ) : deleteClientPayments && deleteClientPayments.length === 1 ? (
+                <div className="mb-4">
+                  <p className="text-sm text-gray-600 mb-2">
+                    Este cliente tiene un único pago registrado:
+                  </p>
+                  <label className="flex items-start gap-2 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-md p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={alsoDeletePayment}
+                      onChange={(e) => setAlsoDeletePayment(e.target.checked)}
+                      disabled={deleting}
+                    />
+                    <span>
+                      Eliminar también el pago de{' '}
+                      <strong>{formatCurrency(deleteClientPayments[0].amount)}</strong> del{' '}
+                      {formatDate(deleteClientPayments[0].paymentDate || deleteClientPayments[0].createdAt)} (recibo{' '}
+                      {deleteClientPayments[0].receiptNumber}).
+                    </span>
+                  </label>
+                  <p className="text-xs text-gray-500 mt-2">
+                    {alsoDeletePayment
+                      ? 'El pago se eliminará y dejará de contar en los reportes de ingresos.'
+                      : 'Si no lo marcás, el pago seguirá contando en los reportes de ingresos.'}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500 mb-4">
+                  Los pagos del cliente se conservarán y seguirán contando en los reportes de ingresos.
+                </p>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   onClick={() => setDeleteTarget(null)}
@@ -396,7 +466,7 @@ export const ClientsPage: React.FC = () => {
                 </button>
                 <button
                   onClick={handleDeleteClient}
-                  disabled={deleting}
+                  disabled={deleting || loadingDeletePayments}
                   className="btn btn-danger"
                 >
                   {deleting ? 'Eliminando...' : 'Eliminar Cliente'}

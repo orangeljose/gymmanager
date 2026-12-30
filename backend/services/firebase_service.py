@@ -4,7 +4,7 @@ Servicio de conexión y operaciones con Firebase
 import os
 import json
 import logging
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from datetime import datetime
 import firebase_admin
 from firebase_admin import credentials, firestore, auth
@@ -364,6 +364,30 @@ class FirebaseService:
             
         except Exception as e:
             logger.error(f"Error actualizando documento {collection}/{doc_id}: {str(e)}")
+            return False
+
+    def batch_update(self, updates: List[Tuple[str, str, Dict[str, Any]]]) -> bool:
+        """
+        Actualiza varios documentos en un único batch atómico de Firestore.
+
+        Args:
+            updates: Lista de tuplas (collection, doc_id, data)
+
+        Returns:
+            True si el batch se confirmó correctamente
+        """
+        try:
+            batch = self.db.batch()
+            for collection, doc_id, data in updates:
+                doc_ref = self.db.collection(collection).document(doc_id)
+                batch.update(doc_ref, data)
+            batch.commit()
+
+            logger.info(f"Batch actualizado: {len(updates)} documentos")
+            return True
+
+        except Exception as e:
+            logger.error(f"Error en batch update: {str(e)}")
             return False
     
     def delete_document(self, collection: str, doc_id: str) -> bool:

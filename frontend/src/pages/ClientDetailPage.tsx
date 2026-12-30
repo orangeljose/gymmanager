@@ -11,6 +11,7 @@ import { apiService } from '@/services/api';
 import { invalidateDashboardCache } from '@/utils/dashboardCache';
 import { toLocalMidnight, formatDate as formatDateUtil } from '@/utils/dates';
 import { imageUrl, initials } from '@/utils/images';
+import { isRecentClient } from '@/utils/clients';
 import type { Client, Payment } from '@/types';
 
 export const ClientDetailPage: React.FC = () => {
@@ -30,6 +31,7 @@ export const ClientDetailPage: React.FC = () => {
   const [deleting, setDeleting] = useState(false);
   const [showDeleteClientModal, setShowDeleteClientModal] = useState(false);
   const [deletingClient, setDeletingClient] = useState(false);
+  const [alsoDeletePayment, setAlsoDeletePayment] = useState(false);
 
   const canDeletePayment = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'branch_admin';
   const canDeleteClient = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'branch_admin';
@@ -142,12 +144,13 @@ export const ClientDetailPage: React.FC = () => {
 
   const handleDeleteClient = async () => {
     if (!client) return;
+    const deletePayment = alsoDeletePayment && payments.length === 1;
     try {
       setDeletingClient(true);
-      const response = await apiService.deleteClient(client.id);
+      const response = await apiService.deleteClient(client.id, deletePayment);
       if (response.success) {
         invalidateDashboardCache();
-        toast.success('Cliente eliminado correctamente');
+        toast.success(deletePayment ? 'Cliente y pago eliminados correctamente' : 'Cliente eliminado correctamente');
         setShowDeleteClientModal(false);
         navigate('/clients');
       } else {
@@ -234,7 +237,10 @@ export const ClientDetailPage: React.FC = () => {
             )}
             {canDeleteClient && (
               <button
-                onClick={() => setShowDeleteClientModal(true)}
+                onClick={() => {
+                  setAlsoDeletePayment(payments.length === 1 && isRecentClient(client.createdAt));
+                  setShowDeleteClientModal(true);
+                }}
                 className="btn btn-outline text-red-600 hover:text-red-800"
                 aria-label="Eliminar cliente"
                 title="Eliminar cliente"
@@ -496,9 +502,37 @@ export const ClientDetailPage: React.FC = () => {
               <p className="text-sm text-gray-700 mb-2">
                 ¿Estás seguro de eliminar al cliente <strong>{client.name}</strong>?
               </p>
-              <p className="text-sm text-gray-500 mb-4">
-                Los pagos del cliente se conservarán y seguirán contando en los reportes de ingresos.
-              </p>
+              {payments.length === 1 ? (
+                <div className="mb-4">
+                  <p className="text-sm text-gray-600 mb-2">
+                    Este cliente tiene un único pago registrado:
+                  </p>
+                  <label className="flex items-start gap-2 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-md p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={alsoDeletePayment}
+                      onChange={(e) => setAlsoDeletePayment(e.target.checked)}
+                      disabled={deletingClient}
+                    />
+                    <span>
+                      Eliminar también el pago de{' '}
+                      <strong>{formatCurrency(payments[0].amount)}</strong> del{' '}
+                      {formatDate(payments[0].paymentDate || payments[0].createdAt)} (recibo{' '}
+                      {payments[0].receiptNumber}).
+                    </span>
+                  </label>
+                  <p className="text-xs text-gray-500 mt-2">
+                    {alsoDeletePayment
+                      ? 'El pago se eliminará y dejará de contar en los reportes de ingresos.'
+                      : 'Si no lo marcás, el pago seguirá contando en los reportes de ingresos.'}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500 mb-4">
+                  Los pagos del cliente se conservarán y seguirán contando en los reportes de ingresos.
+                </p>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   onClick={() => setShowDeleteClientModal(false)}

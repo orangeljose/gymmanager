@@ -209,8 +209,9 @@ class ApiService {
     return this.requestWithAuth<Payment[]>(`/clients/${id}/payments`);
   }
 
-  async deleteClient(id: string): Promise<ApiResponse<{ id: string }>> {
-    return this.requestWithAuth<{ id: string }>(`/clients/${id}`, {
+  async deleteClient(id: string, deletePayments = false): Promise<ApiResponse<{ id: string }>> {
+    const query = deletePayments ? '?deletePayments=true' : '';
+    return this.requestWithAuth<{ id: string }>(`/clients/${id}${query}`, {
       method: 'DELETE',
     });
   }

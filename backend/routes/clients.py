@@ -651,19 +651,26 @@ def update_client(client_id):
 @require_role(['super_admin', 'admin', 'branch_admin'])
 def delete_client(client_id):
     """
-    Elimina (soft delete) un cliente sin modificar sus pagos
-    
+    Elimina (soft delete) un cliente. Por defecto conserva sus pagos.
+
+    Query Parameters:
+        deletePayments: boolean (optional) - Si es true y el cliente tiene
+            exactamente un pago vigente, lo elimina también (soft delete) en
+            el mismo batch atómico. Con 2 o más pagos vigentes responde 400.
+
     Path Parameters:
         clientId: string - ID del cliente a eliminar
-    
+
     Response (200):
     {
         "success": true,
         "data": {
-            "id": "client-001"
+            "id": "client-001",
+            "deletedPayments": 0
         }
     }
-    
+
+    Response (400): deletePayments inválido o cliente con más de un pago vigente
     Response (404): Cliente no encontrado o ya eliminado
     Response (403): Sin acceso al negocio/sede del cliente
     """
@@ -706,20 +713,71 @@ def delete_client(client_id):
                 }
             }), 403
         
-        # Soft delete con campos de auditoría (los pagos del cliente NO se tocan)
+        # Flag opcional: eliminar también el pago cuando el cliente tiene
+        # exactamente un pago vigente.
+        delete_payments_raw = request.args.get('deletePayments', '').strip().lower()
+        if delete_payments_raw and delete_payments_raw not in ('true', '1', 'false', '0'):
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'deletePayments debe ser true o false'
+                }
+            }), 400
+        delete_payments = delete_payments_raw in ('true', '1')
+
+        uid = g.current_user.get('uid')
         now_iso = datetime.now(timezone.utc).isoformat()
-        success = firebase_service.update_document('clients', client_id, {
+        client_update = {
             'isDeleted': True,
-            'deletedBy': g.current_user.get('uid'),
+            'deletedBy': uid,
             'deletedAt': now_iso
-        })
+        }
+        deleted_payments = 0
+
+        if delete_payments:
+            client_payments = firebase_service.query_firestore(
+                'payments',
+                filters=[{'field': 'clientId', 'operator': '==', 'value': client_id}]
+            )
+            active_payments = [p for p in client_payments if not p.get('isDeleted', False)]
+
+            if len(active_payments) > 1:
+                return jsonify({
+                    'success': False,
+                    'error': {
+                        'code': 400,
+                        'message': 'Solo se puede eliminar el pago si el cliente tiene exactamente un pago vigente'
+                    }
+                }), 400
+
+            if len(active_payments) == 1:
+                payment_id = active_payments[0].get('id')
+                payment_update = {
+                    'isDeleted': True,
+                    'deletedBy': uid,
+                    'deletedAt': now_iso,
+                    'deletedReason': 'client_deleted_single_payment'
+                }
+                # Cliente y pago se actualizan en un único batch atómico.
+                success = firebase_service.batch_update([
+                    ('clients', client_id, client_update),
+                    ('payments', payment_id, payment_update)
+                ])
+                deleted_payments = 1
+            else:
+                success = firebase_service.update_document('clients', client_id, client_update)
+        else:
+            # Por defecto los pagos se conservan y siguen contando en reportes.
+            success = firebase_service.update_document('clients', client_id, client_update)
         
         if success:
-            logger.info(f"Cliente eliminado (soft delete): {client_id}")
+            logger.info(f"Cliente eliminado (soft delete): {client_id} (pagos eliminados: {deleted_payments})")
             return jsonify({
                 'success': True,
                 'data': {
-                    'id': client_id
+                    'id': client_id,
+                    'deletedPayments': deleted_payments
                 }
             }), 200
         else:
