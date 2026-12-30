@@ -141,25 +141,12 @@ def get_daily_income_report():
         firebase_service = FirebaseService()
         all_payments = firebase_service.query_firestore('payments', filters=payment_filters)
 
-        # Excluir pagos de clientes borrados (soft delete) del reporte de ingresos
-        deleted_client_ids = set()
-        if user_business_id:
-            deleted_client_ids = {
-                c['id'] for c in firebase_service.query_firestore(
-                    'clients',
-                    filters=[{'field': 'businessId', 'operator': '==', 'value': user_business_id}]
-                )
-                if c.get('isDeleted', False)
-            }
-        
         payments = []
         for p in all_payments:
-            # Filtrar pagos eliminados (soft delete)
+            # Solo se excluyen pagos anulados (soft delete del pago).
+            # El estado del cliente (eliminado/archivado) NO excluye su pago:
+            # el dinero se cobró y debe contar en los reportes de ingresos.
             if p.get('isDeleted', False):
-                continue
-
-            # Filtrar pagos de clientes borrados
-            if p.get('clientId') in deleted_client_ids:
                 continue
 
             # Filtrar por negocio
@@ -347,24 +334,11 @@ def get_income_by_method_report():
         firebase_service = FirebaseService()
         all_payments = firebase_service.query_firestore('payments', filters=payment_filters)
 
-        # Excluir pagos de clientes borrados (soft delete) del reporte
-        deleted_client_ids = set()
-        if user_business_id:
-            deleted_client_ids = {
-                c['id'] for c in firebase_service.query_firestore(
-                    'clients',
-                    filters=[{'field': 'businessId', 'operator': '==', 'value': user_business_id}]
-                )
-                if c.get('isDeleted', False)
-            }
-        
         payments = []
         for p in all_payments:
-            # Filtrar pagos eliminados (soft delete)
+            # Solo se excluyen pagos anulados: el pago de un cliente eliminado
+            # o archivado sigue contando en los reportes de ingresos.
             if p.get('isDeleted', False):
-                continue
-            # Filtrar pagos de clientes borrados
-            if p.get('clientId') in deleted_client_ids:
                 continue
             # Filtrar por negocio
             if user_business_id:
@@ -505,13 +479,15 @@ def get_dashboard():
 
         all_clients = firebase_service.query_firestore('clients', filters=client_filters)
 
-        # Excluir clientes eliminados (soft delete) de las métricas derivadas de
-        # clientes (activeClients, overdueClients, expiringThisWeek, retentionRate).
-        # Cliente legacy sin el campo se trata como activo.
-        # Además, excluir sus pagos de TODAS las métricas (ingresos, top, recent)
-        # para que clientes borrados no aparezcan en ningún reporte del dashboard.
-        deleted_client_ids = {c['id'] for c in all_clients if c.get('isDeleted', False)}
-        all_clients = [c for c in all_clients if not c.get('isDeleted', False)]
+        # Excluir clientes eliminados (soft delete) y archivados de las métricas
+        # derivadas de clientes (activeClients, overdueClients, expiringThisWeek,
+        # retentionRate, recentClients). Cliente legacy sin el campo se trata como activo.
+        # Los pagos de un cliente eliminado o archivado SÍ cuentan en las métricas
+        # de pagos (ingresos, top, recientes): solo se excluyen los pagos anulados.
+        all_clients = [
+            c for c in all_clients
+            if not c.get('isDeleted', False) and not c.get('archived', False)
+        ]
 
         enabled_clients = [c for c in all_clients if c.get('isActive', False)]
         total_count = len(all_clients)
@@ -566,9 +542,6 @@ def get_dashboard():
         for p in all_payments_raw:
             # Filtrar pagos eliminados (soft delete)
             if p.get('isDeleted', False):
-                continue
-            # Filtrar pagos de clientes borrados
-            if p.get('clientId') in deleted_client_ids:
                 continue
             created_at = p.get('createdAt')
             if not created_at:

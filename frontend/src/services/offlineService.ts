@@ -101,7 +101,8 @@ class OfflineService {
       return clients.filter(client => 
         client.name.toLowerCase().includes(searchLower) ||
         client.email.toLowerCase().includes(searchLower) ||
-        client.phone.includes(searchTerm)
+        client.phone.includes(searchTerm) ||
+        (client.documentId || '').toLowerCase().includes(searchLower)
       );
     } catch (error) {
       console.error('Error searching clients offline:', error);

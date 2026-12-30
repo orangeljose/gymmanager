@@ -11,6 +11,7 @@ from services import storage_service
 from services.membership_service import MembershipService
 from models.client import ClientCreateSchema, ClientUpdateSchema, ClientModel
 from utils.validators import validate_pagination, validate_choice, clean_image_url
+from utils.business_time import business_now
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ def get_clients():
         status: string (optional) - active, expired
         expiringSoon: boolean (optional) - true para clientes con membresía
             venciendo en los próximos 7 días (tiene precedencia sobre status)
-        search: string (optional) - Buscar por nombre o email
+        search: string (optional) - Buscar por nombre, cédula, email o teléfono
         page: integer (optional) - Número de página (default: 1)
         limit: integer (optional) - Items por página (default: 20, max: 100)
     
@@ -80,6 +81,23 @@ def get_clients():
         branch_id = request.args.get('branchId')
         status = request.args.get('status')
         search = request.args.get('search', '').strip()
+
+        # archived: vista separada. Por defecto se excluyen los archivados.
+        archived_raw = request.args.get('archived', '').strip().lower()
+        only_archived = False
+        if archived_raw:
+            if archived_raw in ('true', '1'):
+                only_archived = True
+            elif archived_raw in ('false', '0'):
+                only_archived = False
+            else:
+                return jsonify({
+                    'success': False,
+                    'error': {
+                        'code': 400,
+                        'message': 'archived debe ser true o false'
+                    }
+                }), 400
 
         # expiringSoon: solo acepta true/false (o 1/0). Cualquier otro valor → 400.
         expiring_soon_raw = request.args.get('expiringSoon', '').strip().lower()
@@ -157,7 +175,7 @@ def get_clients():
             filters.append({'field': 'membershipEnd', 'operator': '>=', 'value': now})
             filters.append({'field': 'membershipEnd', 'operator': '<=', 'value': now + timedelta(days=7)})
         
-        # Búsqueda por nombre, email o teléfono
+        # Búsqueda por nombre, cédula, email o teléfono
         if search:
             # Se hace en Python después de obtener los clientes base
             pass
@@ -191,6 +209,13 @@ def get_clients():
         # se trata como no eliminado (cubre también la búsqueda de quick-pay).
         all_clients = [c for c in all_clients if not c.get('isDeleted', False)]
 
+        # Archivados y operativos son vistas separadas: por defecto se excluyen
+        # los archivados; con archived=true se listan SOLO los archivados.
+        if only_archived:
+            all_clients = [c for c in all_clients if c.get('archived', False)]
+        else:
+            all_clients = [c for c in all_clients if not c.get('archived', False)]
+
         # Estado efectivo (membershipEnd) — se normaliza y se usa para filtrar.
         status_now = datetime.now(timezone.utc)
         for c in all_clients:
@@ -199,12 +224,13 @@ def get_clients():
         if expiring_soon is not True and status:
             all_clients = [c for c in all_clients if c['status'] == status]
         
-        # Filtrar por búsqueda en Python (nombre, email o teléfono)
+        # Filtrar por búsqueda en Python (nombre, cédula, email o teléfono)
         if search:
             search_lower = search.lower()
             all_clients = [
                 c for c in all_clients
                 if search_lower in (c.get('name') or '').lower()
+                or search_lower in (c.get('documentId') or '').lower()
                 or search_lower in (c.get('email') or '').lower()
                 or search_lower in (c.get('phone') or '').lower()
             ]
@@ -240,6 +266,302 @@ def get_clients():
                 'message': 'Error interno del servidor'
             }
         }), 500
+
+# Días de membresía vencida a partir de los cuales un cliente puede archivarse.
+ARCHIVE_EXPIRED_DEFAULT_DAYS = 60
+
+
+@clients_bp.route('/archive-expired', methods=['POST', 'OPTIONS'])
+@require_auth
+@require_role(['super_admin', 'admin'])
+def archive_expired_clients():
+    """
+    Archiva (o previsualiza con dryRun) los clientes con membresía vencida
+    hace más de `days` días (default 60).
+
+    Request Body:
+    {
+        "businessId": "biz-1",   // requerido para super_admin
+        "days": 60,              // opcional, default 60
+        "dryRun": true           // default true: solo devuelve la lista
+    }
+
+    Regla:
+    - Excluye clientes eliminados (isDeleted) y ya archivados.
+    - Excluye clientes sin membershipEnd (no se puede determinar el vencimiento).
+    - Excluye clientes con pagos vigentes creados después del corte, como
+      salvaguarda ante una membresía sin actualizar.
+    - Archivar es independiente de isDeleted: el cliente desaparece de la
+      operación pero sus pagos siguen contando en los reportes.
+    """
+    try:
+        firebase_service = FirebaseService()
+        payload = request.get_json(silent=True) or {}
+
+        user_role = g.current_user.get('role')
+        business_id = payload.get('businessId') or request.args.get('businessId')
+        if user_role == 'super_admin':
+            if not business_id:
+                return jsonify({
+                    'success': False,
+                    'error': {
+                        'code': 400,
+                        'message': 'businessId es requerido para super_admin'
+                    }
+                }), 400
+        else:
+            business_id = g.current_user.get('businessId')
+
+        if not business_id:
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'No se pudo determinar el negocio'
+                }
+            }), 400
+
+        days_raw = payload.get('days', ARCHIVE_EXPIRED_DEFAULT_DAYS)
+        try:
+            days = int(days_raw)
+        except (TypeError, ValueError):
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'days debe ser un número entero'
+                }
+            }), 400
+        if days < 1:
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'days debe ser mayor que 0'
+                }
+            }), 400
+
+        dry_run = payload.get('dryRun', True)
+        if not isinstance(dry_run, bool):
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'dryRun debe ser true o false'
+                }
+            }), 400
+
+        cutoff = business_now() - timedelta(days=days)
+
+        clients = firebase_service.query_firestore(
+            'clients',
+            filters=[{'field': 'businessId', 'operator': '==', 'value': business_id}]
+        )
+
+        # Salvaguarda: clientes con pagos vigentes recientes no se archivan.
+        try:
+            recent_payments = firebase_service.query_firestore(
+                'payments',
+                filters=[
+                    {'field': 'businessId', 'operator': '==', 'value': business_id},
+                    {'field': 'createdAt', 'operator': '>=', 'value': cutoff}
+                ]
+            )
+            recent_client_ids = {
+                p.get('clientId')
+                for p in recent_payments
+                if not p.get('isDeleted', False) and p.get('clientId')
+            }
+        except Exception as exc:
+            logger.warning(f"No se pudieron consultar pagos recientes para archivar: {exc}")
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 500,
+                    'message': 'No se pudo validar pagos recientes; no se archivó ningún cliente'
+                }
+            }), 500
+
+        candidates = []
+        for c in clients:
+            if c.get('isDeleted', False) or c.get('archived', False):
+                continue
+            membership_end = _as_utc(c.get('membershipEnd'))
+            if membership_end is None or membership_end >= cutoff:
+                continue
+            if c.get('id') in recent_client_ids:
+                continue
+            candidates.append(c)
+
+        candidates.sort(key=lambda c: (c.get('name') or '').lower())
+
+        if dry_run:
+            return jsonify({
+                'success': True,
+                'data': {
+                    'dryRun': True,
+                    'days': days,
+                    'cutoff': cutoff.isoformat(),
+                    'count': len(candidates),
+                    'clients': [
+                        {
+                            'id': c.get('id'),
+                            'name': c.get('name'),
+                            'documentId': c.get('documentId'),
+                            'membershipEnd': c.get('membershipEnd').isoformat()
+                            if hasattr(c.get('membershipEnd'), 'isoformat')
+                            else c.get('membershipEnd'),
+                        }
+                        for c in candidates
+                    ]
+                }
+            }), 200
+
+        uid = g.current_user.get('uid')
+        now_iso = datetime.now(timezone.utc).isoformat()
+        reason = (
+            'expired_over_60_days'
+            if days == ARCHIVE_EXPIRED_DEFAULT_DAYS
+            else f'expired_over_{days}_days'
+        )
+        updates = [
+            ('clients', c.get('id'), {
+                'archived': True,
+                'archivedAt': now_iso,
+                'archivedBy': uid,
+                'archiveReason': reason,
+            })
+            for c in candidates
+        ]
+        for i in range(0, len(updates), 450):
+            if not firebase_service.batch_update(updates[i:i + 450]):
+                return jsonify({
+                    'success': False,
+                    'error': {
+                        'code': 500,
+                        'message': 'Error al archivar clientes'
+                    }
+                }), 500
+
+        logger.info(
+            f"Clientes archivados en negocio {business_id}: {len(candidates)} "
+            f"(vencidos hace más de {days} días)"
+        )
+        return jsonify({
+            'success': True,
+            'data': {
+                'dryRun': False,
+                'days': days,
+                'cutoff': cutoff.isoformat(),
+                'count': len(candidates),
+                'archivedIds': [c.get('id') for c in candidates],
+            }
+        }), 200
+
+    except Exception as e:
+        logger.error(f"Error archivando clientes vencidos: {str(e)}")
+        return jsonify({
+            'success': False,
+            'error': {
+                'code': 500,
+                'message': 'Error interno del servidor'
+            }
+        }), 500
+
+
+@clients_bp.route('/<client_id>/restore', methods=['POST', 'OPTIONS'])
+@require_auth
+@require_role(['super_admin', 'admin', 'branch_admin'])
+def restore_client(client_id):
+    """
+    Restaura un cliente archivado (archived=false). No revive clientes eliminados.
+
+    Response (200): { "success": true, "data": { "id": "...", "archived": false } }
+    Response (400): El cliente no está archivado
+    Response (404): Cliente no encontrado o eliminado
+    Response (403): Sin acceso al negocio/sede del cliente
+    """
+    try:
+        firebase_service = FirebaseService()
+        client = firebase_service.get_document('clients', client_id)
+        if not client or client.get('isDeleted', False):
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 404,
+                    'message': 'Cliente no encontrado'
+                }
+            }), 404
+
+        client_business_id = client.get('businessId')
+        client_branch_id = client.get('branchId')
+        user_business_id = g.current_user.get('businessId')
+        user_branch_id = g.current_user.get('branchId')
+
+        if client_business_id != user_business_id and g.current_user.get('role') != 'super_admin':
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 403,
+                    'message': 'No tienes acceso a este cliente'
+                }
+            }), 403
+
+        if g.current_user.get('role') != 'super_admin' and user_branch_id and client_branch_id != user_branch_id:
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 403,
+                    'message': 'No tienes acceso a este cliente'
+                }
+            }), 403
+
+        if not client.get('archived', False):
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'El cliente no está archivado'
+                }
+            }), 400
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        success = firebase_service.update_document('clients', client_id, {
+            'archived': False,
+            'archivedAt': None,
+            'archivedBy': None,
+            'restoredAt': now_iso,
+            'restoredBy': g.current_user.get('uid'),
+        })
+
+        if success:
+            logger.info(f"Cliente restaurado: {client_id}")
+            return jsonify({
+                'success': True,
+                'data': {
+                    'id': client_id,
+                    'archived': False
+                }
+            }), 200
+
+        return jsonify({
+            'success': False,
+            'error': {
+                'code': 500,
+                'message': 'Error al restaurar cliente'
+            }
+        }), 500
+
+    except Exception as e:
+        logger.error(f"Error restaurando cliente {client_id}: {str(e)}")
+        return jsonify({
+            'success': False,
+            'error': {
+                'code': 500,
+                'message': 'Error interno del servidor'
+            }
+        }), 500
+
 
 @clients_bp.route('/<client_id>', methods=['GET', 'OPTIONS'])
 @require_auth
@@ -528,6 +850,16 @@ def update_client(client_id):
                     'message': 'Cliente no encontrado'
                 }
             }), 404
+
+        # Cliente archivado: debe restaurarse antes de editarse
+        if client.get('archived', False):
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'El cliente está archivado. Restáuralo antes de editarlo.'
+                }
+            }), 400
         
         # Validar acceso al negocio y sede
         client_business_id = client.get('businessId')
@@ -650,19 +982,26 @@ def update_client(client_id):
 @require_role(['super_admin', 'admin', 'branch_admin'])
 def delete_client(client_id):
     """
-    Elimina (soft delete) un cliente sin modificar sus pagos
-    
+    Elimina (soft delete) un cliente. Por defecto conserva sus pagos.
+
+    Query Parameters:
+        deletePayments: boolean (optional) - Si es true y el cliente tiene
+            exactamente un pago vigente, lo elimina también (soft delete) en
+            el mismo batch atómico. Con 2 o más pagos vigentes responde 400.
+
     Path Parameters:
         clientId: string - ID del cliente a eliminar
-    
+
     Response (200):
     {
         "success": true,
         "data": {
-            "id": "client-001"
+            "id": "client-001",
+            "deletedPayments": 0
         }
     }
-    
+
+    Response (400): deletePayments inválido o cliente con más de un pago vigente
     Response (404): Cliente no encontrado o ya eliminado
     Response (403): Sin acceso al negocio/sede del cliente
     """
@@ -705,20 +1044,71 @@ def delete_client(client_id):
                 }
             }), 403
         
-        # Soft delete con campos de auditoría (los pagos del cliente NO se tocan)
+        # Flag opcional: eliminar también el pago cuando el cliente tiene
+        # exactamente un pago vigente.
+        delete_payments_raw = request.args.get('deletePayments', '').strip().lower()
+        if delete_payments_raw and delete_payments_raw not in ('true', '1', 'false', '0'):
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'deletePayments debe ser true o false'
+                }
+            }), 400
+        delete_payments = delete_payments_raw in ('true', '1')
+
+        uid = g.current_user.get('uid')
         now_iso = datetime.now(timezone.utc).isoformat()
-        success = firebase_service.update_document('clients', client_id, {
+        client_update = {
             'isDeleted': True,
-            'deletedBy': g.current_user.get('uid'),
+            'deletedBy': uid,
             'deletedAt': now_iso
-        })
+        }
+        deleted_payments = 0
+
+        if delete_payments:
+            client_payments = firebase_service.query_firestore(
+                'payments',
+                filters=[{'field': 'clientId', 'operator': '==', 'value': client_id}]
+            )
+            active_payments = [p for p in client_payments if not p.get('isDeleted', False)]
+
+            if len(active_payments) > 1:
+                return jsonify({
+                    'success': False,
+                    'error': {
+                        'code': 400,
+                        'message': 'Solo se puede eliminar el pago si el cliente tiene exactamente un pago vigente'
+                    }
+                }), 400
+
+            if len(active_payments) == 1:
+                payment_id = active_payments[0].get('id')
+                payment_update = {
+                    'isDeleted': True,
+                    'deletedBy': uid,
+                    'deletedAt': now_iso,
+                    'deletedReason': 'client_deleted_single_payment'
+                }
+                # Cliente y pago se actualizan en un único batch atómico.
+                success = firebase_service.batch_update([
+                    ('clients', client_id, client_update),
+                    ('payments', payment_id, payment_update)
+                ])
+                deleted_payments = 1
+            else:
+                success = firebase_service.update_document('clients', client_id, client_update)
+        else:
+            # Por defecto los pagos se conservan y siguen contando en reportes.
+            success = firebase_service.update_document('clients', client_id, client_update)
         
         if success:
-            logger.info(f"Cliente eliminado (soft delete): {client_id}")
+            logger.info(f"Cliente eliminado (soft delete): {client_id} (pagos eliminados: {deleted_payments})")
             return jsonify({
                 'success': True,
                 'data': {
-                    'id': client_id
+                    'id': client_id,
+                    'deletedPayments': deleted_payments
                 }
             }), 200
         else:

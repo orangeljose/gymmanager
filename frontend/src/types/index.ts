@@ -109,6 +109,10 @@ export interface Client {
   photoUrl?: string | null;
   createdAt: string;
   isDeleted?: boolean; // Soft delete flag (backend)
+  archived?: boolean; // Archivado: oculto de la operación, sus pagos siguen contando
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  restoredAt?: string | null;
 }
 
 export type ClientStatus = 'active' | 'expired';
@@ -358,6 +362,7 @@ export interface ClientFilters {
   status?: ClientStatus;
   expiringSoon?: boolean; // Tiene precedencia sobre status cuando es true
   search?: string;
+  archived?: boolean; // true = listar solo archivados
   page?: number;
   limit?: number;
 }

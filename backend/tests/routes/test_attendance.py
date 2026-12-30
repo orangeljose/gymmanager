@@ -361,6 +361,17 @@ class TestRegisterAttendance:
 
         assert response.status_code == 404
 
+    def test_archived_client_returns_400(self, make_client, auth_header):
+        mock = create_mock_service()
+        mock.get_document.return_value = {'id': 'c1', 'name': 'X', 'archived': True,
+                                          'businessId': 'biz-1', 'branchId': 'branch-1'}
+        client = make_client(mock)
+
+        response = client.post('/api/attendance', json={'clientId': 'c1'}, headers=auth_header)
+
+        assert response.status_code == 400
+        mock.set_document.assert_not_called()
+
     def test_cross_business_returns_403(self, make_client, auth_header):
         mock = create_mock_service(role='admin', business_id='biz-2')
         mock.get_document.return_value = {'id': 'c1', 'name': 'X', 'businessId': 'biz-1',

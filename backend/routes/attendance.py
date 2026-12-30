@@ -240,6 +240,15 @@ def register_attendance():
                 'error': {'code': 404, 'message': 'Cliente no encontrado'}
             }), 404
 
+        if client.get('archived', False):
+            return jsonify({
+                'success': False,
+                'error': {
+                    'code': 400,
+                    'message': 'El cliente está archivado. Restáuralo antes de registrar asistencia.'
+                }
+            }), 400
+
         client_business_id = client.get('businessId')
         client_branch_id = client.get('branchId')
         user_role = g.current_user.get('role')
