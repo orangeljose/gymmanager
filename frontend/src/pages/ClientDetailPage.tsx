@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Edit2, CreditCard, Phone, Mail, MapPin, AlertCircle, Clock, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Edit2, CreditCard, Phone, Mail, MapPin, AlertCircle, Clock, Trash2, X, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { useClients } from '@/hooks/useClients';
@@ -32,6 +32,7 @@ export const ClientDetailPage: React.FC = () => {
   const [showDeleteClientModal, setShowDeleteClientModal] = useState(false);
   const [deletingClient, setDeletingClient] = useState(false);
   const [alsoDeletePayment, setAlsoDeletePayment] = useState(false);
+  const [restoringClient, setRestoringClient] = useState(false);
 
   const canDeletePayment = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'branch_admin';
   const canDeleteClient = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'branch_admin';
@@ -163,6 +164,25 @@ export const ClientDetailPage: React.FC = () => {
     }
   };
 
+  const handleRestoreClient = async () => {
+    if (!client) return;
+    try {
+      setRestoringClient(true);
+      const response = await apiService.restoreClient(client.id);
+      if (response.success) {
+        invalidateDashboardCache();
+        setClient({ ...client, archived: false, archivedAt: null, archivedBy: null });
+        toast.success('Cliente restaurado correctamente');
+      } else {
+        toast.error(response.error?.message || 'Error al restaurar el cliente');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error al restaurar el cliente');
+    } finally {
+      setRestoringClient(false);
+    }
+  };
+
   if (loading) {
     return <div className="flex items-center justify-center h-64"><div className="loading-spinner h-10 w-10" /></div>;
   }
@@ -209,6 +229,11 @@ export const ClientDetailPage: React.FC = () => {
               }`}>
                 {client.status === 'active' ? 'Al día' : client.status === 'expired' ? 'Vencido' : 'Suspendido'}
               </span>
+              {client.archived && (
+                <span className="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                  Archivado
+                </span>
+              )}
               {client.status === 'active' && daysRemaining !== null && daysRemaining >= 0 && daysRemaining <= 7 && (
                 <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold ${
                   daysRemaining === 0 ? 'bg-red-500 text-white' : 'bg-yellow-500 text-white'
@@ -224,30 +249,47 @@ export const ClientDetailPage: React.FC = () => {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {(user?.role === 'super_admin' || user?.role === 'admin') && (
-              <Link
-                to={`/clients/${client.id}/edit`}
-                className="btn btn-outline"
-                aria-label="Editar cliente"
-                title="Editar cliente"
-              >
-                <Edit2 className="h-4 w-4 sm:mr-2" />
-                <span className="hidden sm:inline">Editar</span>
-              </Link>
-            )}
-            {canDeleteClient && (
-              <button
-                onClick={() => {
-                  setAlsoDeletePayment(payments.length === 1 && isRecentClient(client.createdAt));
-                  setShowDeleteClientModal(true);
-                }}
-                className="btn btn-outline text-red-600 hover:text-red-800"
-                aria-label="Eliminar cliente"
-                title="Eliminar cliente"
-              >
-                <Trash2 className="h-4 w-4 sm:mr-2" />
-                <span className="hidden sm:inline">Eliminar</span>
-              </button>
+            {client.archived ? (
+              canDeleteClient && (
+                <button
+                  onClick={handleRestoreClient}
+                  disabled={restoringClient}
+                  className="btn btn-primary"
+                  aria-label="Restaurar cliente"
+                  title="Restaurar cliente"
+                >
+                  <RotateCcw className="h-4 w-4 sm:mr-2" />
+                  <span className="hidden sm:inline">{restoringClient ? 'Restaurando...' : 'Restaurar'}</span>
+                </button>
+              )
+            ) : (
+              <>
+                {(user?.role === 'super_admin' || user?.role === 'admin') && (
+                  <Link
+                    to={`/clients/${client.id}/edit`}
+                    className="btn btn-outline"
+                    aria-label="Editar cliente"
+                    title="Editar cliente"
+                  >
+                    <Edit2 className="h-4 w-4 sm:mr-2" />
+                    <span className="hidden sm:inline">Editar</span>
+                  </Link>
+                )}
+                {canDeleteClient && (
+                  <button
+                    onClick={() => {
+                      setAlsoDeletePayment(payments.length === 1 && isRecentClient(client.createdAt));
+                      setShowDeleteClientModal(true);
+                    }}
+                    className="btn btn-outline text-red-600 hover:text-red-800"
+                    aria-label="Eliminar cliente"
+                    title="Eliminar cliente"
+                  >
+                    <Trash2 className="h-4 w-4 sm:mr-2" />
+                    <span className="hidden sm:inline">Eliminar</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -283,7 +325,7 @@ export const ClientDetailPage: React.FC = () => {
           <div className="card">
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-semibold text-gray-900">Historial de Pagos</h3>
-              {user?.role !== 'trainer' && (
+              {user?.role !== 'trainer' && !client.archived && (
                 <button onClick={handleOpenPaymentModal} className="btn btn-primary btn-sm">
                   <CreditCard className="h-4 w-4 mr-1" /> Registrar Pago
                 </button>

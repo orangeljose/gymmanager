@@ -175,6 +175,7 @@ class ApiService {
     if (filters.status) params.append('status', filters.status);
     if (filters.expiringSoon) params.append('expiringSoon', 'true');
     if (filters.search) params.append('search', filters.search);
+    if (filters.archived) params.append('archived', 'true');
     if (filters.page) params.append('page', filters.page.toString());
     if (filters.limit) params.append('limit', filters.limit.toString());
 
@@ -213,6 +214,32 @@ class ApiService {
     const query = deletePayments ? '?deletePayments=true' : '';
     return this.requestWithAuth<{ id: string }>(`/clients/${id}${query}`, {
       method: 'DELETE',
+    });
+  }
+
+  async archiveExpiredClients(
+    days = 60,
+    dryRun = true,
+    businessId?: string,
+  ): Promise<ApiResponse<{
+    dryRun: boolean;
+    days: number;
+    cutoff: string;
+    count: number;
+    clients?: { id: string; name: string; documentId?: string | null; membershipEnd?: string | null }[];
+    archivedIds?: string[];
+  }>> {
+    const body: Record<string, unknown> = { days, dryRun };
+    if (businessId) body.businessId = businessId;
+    return this.requestWithAuth('/clients/archive-expired', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async restoreClient(id: string): Promise<ApiResponse<{ id: string; archived: boolean }>> {
+    return this.requestWithAuth<{ id: string; archived: boolean }>(`/clients/${id}/restore`, {
+      method: 'POST',
     });
   }
 

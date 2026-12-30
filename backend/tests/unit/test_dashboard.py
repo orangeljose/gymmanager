@@ -581,6 +581,32 @@ class TestDeletedClientExclusion:
         ]
         assert data['data']['todayIncome'] == 5500
 
+    def test_archived_client_excluded_from_client_metrics_but_payments_count(self):
+        """Archivado: fuera de activeClients, pero su pago SÍ cuenta en todayIncome/top"""
+        utc_now = datetime.utcnow()
+        archived = make_client('c2', 'Archivado', is_active=True, membership_end=_future_days(30))
+        archived['archived'] = True
+        clients = [
+            make_client('c1', 'Activo', is_active=True, membership_end=_future_days(30)),
+            archived,
+        ]
+        payments = [
+            make_payment('c2', 'Archivado', 1500, created_at=utc_now),
+        ]
+
+        mock = create_mock_service()
+        mock.query_firestore.side_effect = [clients, payments]
+
+        response = _dashboard_with(mock)
+        assert response.status_code == 200
+        data = json.loads(response.data)
+
+        assert data['data']['activeClients'] == 1
+        assert data['data']['todayIncome'] == 1500
+        assert data['data']['topPayingClients'] == [
+            {'clientId': 'c2', 'clientName': 'Archivado', 'paymentCount': 1}
+        ]
+
 
 class TestRecentClients:
     """recentClients: top 5 por createdAt DESC, desde la lista ya traída (0 lecturas extra)"""

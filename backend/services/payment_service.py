@@ -70,6 +70,9 @@ class PaymentService:
             if not client.get('isActive', False):
                 logger.error(f"[DEBUG] Cliente inactivo: {client_id}")
                 return None
+
+            if client.get('archived', False):
+                raise ValueError({"errors": ["El cliente está archivado. Restáuralo antes de registrar un pago."]})
             
             # Validar monto contra plan
             if not self.membership_service.validate_payment_amount(client_id, amount, plan_id):

@@ -479,12 +479,15 @@ def get_dashboard():
 
         all_clients = firebase_service.query_firestore('clients', filters=client_filters)
 
-        # Excluir clientes eliminados (soft delete) de las métricas derivadas de
-        # clientes (activeClients, overdueClients, expiringThisWeek, retentionRate).
-        # Cliente legacy sin el campo se trata como activo.
-        # Los pagos de un cliente eliminado SÍ cuentan en las métricas de pagos
-        # (ingresos, top, recientes): solo se excluyen los pagos anulados.
-        all_clients = [c for c in all_clients if not c.get('isDeleted', False)]
+        # Excluir clientes eliminados (soft delete) y archivados de las métricas
+        # derivadas de clientes (activeClients, overdueClients, expiringThisWeek,
+        # retentionRate, recentClients). Cliente legacy sin el campo se trata como activo.
+        # Los pagos de un cliente eliminado o archivado SÍ cuentan en las métricas
+        # de pagos (ingresos, top, recientes): solo se excluyen los pagos anulados.
+        all_clients = [
+            c for c in all_clients
+            if not c.get('isDeleted', False) and not c.get('archived', False)
+        ]
 
         enabled_clients = [c for c in all_clients if c.get('isActive', False)]
         total_count = len(all_clients)
